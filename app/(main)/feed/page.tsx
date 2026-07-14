@@ -5,12 +5,14 @@ import { useQuery } from '@tanstack/react-query';
 import Navbar from '@/components/shared/Navbar';
 import BottomNav from '@/components/shared/BottomNav';
 import PublicPostCard, { PostData } from '@/components/features/PublicPostCard';
+import PostDetailModal from '@/components/features/PostDetailModal';
 import AuthModal from '@/components/shared/AuthModal';
 import { postApi } from '@/services/api/postApi';
 import { Loader2 } from 'lucide-react';
 
 export default function PublicFeedPage() {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [selectedPost, setSelectedPost] = useState<PostData | null>(null);
 
   const openAuthModal = () => setIsAuthModalOpen(true);
   const closeAuthModal = () => setIsAuthModalOpen(false);
@@ -25,8 +27,7 @@ export default function PublicFeedPage() {
     queryFn: async () => {
       return await postApi.getPublicPosts();
     },
-    // --- TAMBAHKAN 2 BARIS INI ---
-    refetchOnMount: 'always', // Memaksa fetch ulang saat halaman dibuka
+    refetchOnMount: 'always',
     staleTime: 0,
   });
 
@@ -34,10 +35,8 @@ export default function PublicFeedPage() {
     <div className='min-h-screen bg-[#0B0B0C] text-white flex flex-col pb-24 md:pb-0'>
       <Navbar />
 
-      <main className='flex-1 w-full max-w-2xl mx-auto px-4 pt-6 md:pt-8'>
-        {/* Kontainer Daftar Postingan */}
-        <div className='flex flex-col gap-6'>
-          {/* Tampilan saat loading data dari API */}
+      <main className='flex-1 w-full sm:max-w-2xl sm:mx-auto px-0 sm:px-4 pt-0 sm:pt-6 md:pt-8'>
+        <div className='flex flex-col gap-0 sm:gap-6'>
           {isLoading && (
             <div className='flex flex-col items-center justify-center py-20 text-zinc-500'>
               <Loader2 className='w-8 h-8 animate-spin mb-4 text-[#7F51F9]' />
@@ -45,24 +44,22 @@ export default function PublicFeedPage() {
             </div>
           )}
 
-          {/* Tampilan jika API error atau gagal diakses */}
           {isError && (
             <div className='py-10 text-center text-red-400'>
               <p>Failed to load posts. Please try again later.</p>
             </div>
           )}
 
-          {/* Render data jika berhasil */}
           {!isLoading && !isError && posts && posts.length > 0
             ? posts.map((post: PostData) => (
                 <PublicPostCard
-                  key={post.id} // Sesuaikan ID dengan struktur DB Anda
+                  key={post.id}
                   post={post}
                   onTriggerAuthModal={openAuthModal}
+                  onOpenPostDetail={setSelectedPost}
                 />
               ))
-            : // Jika data kosong (tidak ada error dan tidak loading)
-              !isLoading &&
+            : !isLoading &&
               !isError && (
                 <div className='py-10 flex flex-col items-center justify-center text-zinc-500 text-center'>
                   <div className='w-16 h-16 rounded-full bg-zinc-900 flex items-center justify-center mb-4'>
@@ -94,6 +91,15 @@ export default function PublicFeedPage() {
       <BottomNav onTriggerAuthModal={openAuthModal} />
 
       <AuthModal isOpen={isAuthModalOpen} onClose={closeAuthModal} />
+
+      {selectedPost && (
+        <PostDetailModal
+          isOpen={!!selectedPost}
+          onClose={() => setSelectedPost(null)}
+          post={selectedPost as never}
+          onTriggerAuthModal={openAuthModal}
+        />
+      )}
     </div>
   );
 }

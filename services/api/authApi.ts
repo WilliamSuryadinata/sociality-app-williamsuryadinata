@@ -21,21 +21,16 @@ export const authApi = {
     return response.data;
   },
 
-  updateProfile: async (data: {
-    name?: string;
-    username?: string;
-    email?: string;
-    phone?: string;
-    bio?: string;
-  }) => {
-    // 1. Ambil token dari localStorage
+  // Update profil - multipart/form-data karena mendukung upload avatar
+  // (field 'avatar' = file binary, sesuai schema Swagger PATCH /api/me)
+  updateProfile: async (formData: FormData) => {
     const token =
       typeof window !== 'undefined' ? localStorage.getItem('token') : null;
 
-    // 2. Kirim request beserta header Authorization
-    const response = await api.patch('/api/me', data, {
+    const response = await api.patch('/api/me', formData, {
       headers: {
-        Authorization: `Bearer ${token}`, // Menyematkan token ke dalam request
+        'Content-Type': 'multipart/form-data',
+        Authorization: `Bearer ${token}`,
       },
     });
 

@@ -15,8 +15,9 @@ import {
   User as UserIcon,
   CheckCircle2,
 } from 'lucide-react';
-import { useAuth } from '@/hooks/useAuth';
+import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { postApi } from '@/services/api/postApi';
+import LikesModal from './Likesmodal';
 
 // === INTERFACE - disamakan dengan response ASLI GET /api/posts/{id} ===
 export interface PostAuthor {
@@ -51,6 +52,7 @@ interface PostDetailModalProps {
   onClose: () => void;
   post: PostData | null;
   onDeleteSuccess?: () => void;
+  onTriggerAuthModal?: () => void;
 }
 
 const getTimeAgo = (dateString?: string) => {
@@ -73,8 +75,8 @@ const getTimeAgo = (dateString?: string) => {
   return 'Just now';
 };
 
-// Komponen top-level (bukan di dalam PostDetailModal) supaya state `error`-nya
-// gak ke-reset tiap PostDetailModal re-render.
+// Komponen top-level supaya state `error`-nya gak ke-reset tiap
+// PostDetailModal re-render.
 function SafeAvatar({ src, alt }: { src?: string | null; alt: string }) {
   const [error, setError] = useState(false);
   if (!src || error) {
@@ -99,18 +101,14 @@ export default function PostDetailModal({
   onClose,
   post,
   onDeleteSuccess,
+  onTriggerAuthModal,
 }: PostDetailModalProps) {
-  const { userName } = useAuth();
-  const [userHandle] = useState<string>(() =>
-    typeof window !== 'undefined'
-      ? localStorage.getItem('userHandle') || ''
-      : ''
-  );
-  const [myAvatar] = useState<string>(() =>
-    typeof window !== 'undefined'
-      ? localStorage.getItem('userAvatar') || ''
-      : ''
-  );
+  const {
+    isLoggedIn,
+    userName,
+    userHandle,
+    avatarUrl: myAvatar,
+  } = useCurrentUser();
 
   const [commentText, setCommentText] = useState<string>('');
   const [comments, setComments] = useState<PostComment[]>(
@@ -125,21 +123,21 @@ export default function PostDetailModal({
   );
   const [isBookmarked, setIsBookmarked] = useState<boolean>(false);
 
+  // Data post LENGKAP hasil fetch GET /api/posts/{id} - dipakai buat nampilin
+  // author/caption/image yang akurat, soalnya data yang dikirim dari beberapa
+  // sumber list (misal /api/me/saved) gak selalu punya field author sama sekali.
+  const [fetchedPost, setFetchedPost] = useState<PostData | null>(null);
+
   const [showDropdown, setShowDropdown] = useState<boolean>(false);
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
   const [showBookmarkToast, setShowBookmarkToast] = useState<boolean>(false);
+  const [showLikesModal, setShowLikesModal] = useState<boolean>(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  const isMyPost =
-    post?.author?.username === userHandle ||
-    post?.user?.username === userHandle ||
-    post?.author?.name === userName;
   const postId = String(post?.id ?? '');
 
-  // Foto profil kita sendiri belum pernah beneran ke-upload ke backend
-  // (Edit Profile baru nyimpen ke localStorage doang, avatarUrl di API masih null).
-  // Jadi selama itu belum dibenerin: kalau yang tampil itu diri sendiri, pakai foto
-  // lokal; kalau orang lain, pakai avatarUrl asli dari API.
+  // Foto profil sendiri belum ke-upload ke backend (avatarUrl API masih
+  // null), jadi kalau ini avatar kita sendiri, pakai avatar lokal.
   const resolveAvatar = (person?: PostAuthor) => {
     if (person?.username && person.username === userHandle && myAvatar) {
       return myAvatar;
@@ -147,30 +145,43 @@ export default function PostDetailModal({
     return person?.avatarUrl;
   };
 
-  // Ambil data ASLI dari server tiap modal dibuka.
-  // GET /api/posts/{id} tidak mengembalikan status bookmark, jadi kita cek
-  // manual dengan mencocokkan postId ke daftar GET /api/me/saved.
+  const requireAuth = (): boolean => {
+    if (!isLoggedIn) {
+      onTriggerAuthModal?.();
+      return false;
+    }
+    return true;
+  };
+
+  // Ambil data ASLI dari server tiap modal dibuka. GET /api/posts/{id} dan
+  // GET /api/posts/{id}/comments itu public, jadi tetap di-fetch walau
+  // belum login (biar author/caption/comments tetap akurat). Status bookmark
+  // aja yang butuh login (karena /api/me/saved itu private).
   useEffect(() => {
     if (!isOpen || !postId) return;
     let cancelled = false;
 
     (async () => {
       try {
-        const [detail, freshComments, savedPosts] = await Promise.all([
+        const [detail, freshComments] = await Promise.all([
           postApi.getPostDetail(postId),
           postApi.getPostComments(postId),
-          postApi.getSavedPosts().catch(() => []), // gagal (mis. belum login) -> anggap kosong
         ]);
         if (cancelled) return;
 
+        setFetchedPost(detail);
         setLikesCount(detail?.likeCount ?? 0);
         setIsLiked(Boolean(detail?.likedByMe));
         setComments(Array.isArray(freshComments) ? freshComments : []);
 
-        const savedList: PostData[] = Array.isArray(savedPosts)
-          ? savedPosts
-          : savedPosts?.data || savedPosts?.posts || [];
-        setIsBookmarked(savedList.some((p) => String(p.id) === postId));
+        if (isLoggedIn) {
+          const savedPosts = await postApi.getSavedPosts().catch(() => []);
+          if (cancelled) return;
+          const savedList: PostData[] = Array.isArray(savedPosts)
+            ? savedPosts
+            : savedPosts?.data || savedPosts?.posts || [];
+          setIsBookmarked(savedList.some((p) => String(p.id) === postId));
+        }
       } catch (error) {
         console.error('Failed to load fresh post detail/comments:', error);
       }
@@ -179,7 +190,7 @@ export default function PostDetailModal({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, postId]);
+  }, [isOpen, postId, isLoggedIn]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -195,16 +206,24 @@ export default function PostDetailModal({
 
   if (!isOpen || !post) return null;
 
+  // Aman dihitung di sini - TypeScript udah tau `post` gak mungkin null lagi
+  // setelah guard di atas, jadi `displayPost` otomatis ke-infer non-null juga.
+  const displayPost = fetchedPost ?? post;
+  const isMyPost =
+    displayPost.author?.username === userHandle ||
+    displayPost.user?.username === userHandle;
+
   // ==========================================
   // FUNGSI AKSI YANG TERSAMBUNG KE DATABASE
   // ==========================================
 
   const handlePostComment = async () => {
+    if (!requireAuth()) return;
     if (!commentText.trim() || !postId) return;
 
     const newComment: PostComment = {
       id: `temp-${Date.now()}`,
-      user: { name: userName, username: userHandle, avatarUrl: myAvatar },
+      author: { name: userName, username: userHandle, avatarUrl: myAvatar },
       text: commentText,
       createdAt: new Date().toISOString(),
     };
@@ -214,7 +233,6 @@ export default function PostDetailModal({
 
     try {
       await postApi.addComment(postId, textToSend);
-      // Sinkron ulang dengan server supaya id/urutan komentar akurat
       const freshComments = await postApi.getPostComments(postId);
       setComments(Array.isArray(freshComments) ? freshComments : []);
     } catch (error) {
@@ -224,6 +242,7 @@ export default function PostDetailModal({
   };
 
   const handleToggleLike = async () => {
+    if (!requireAuth()) return;
     if (!postId) return;
     const newLikedStatus = !isLiked;
 
@@ -240,6 +259,7 @@ export default function PostDetailModal({
   };
 
   const handleToggleBookmark = async () => {
+    if (!requireAuth()) return;
     if (!postId) return;
     const newBookmarkStatus = !isBookmarked;
     setIsBookmarked(newBookmarkStatus);
@@ -259,6 +279,7 @@ export default function PostDetailModal({
   };
 
   const handleDeletePost = async () => {
+    if (!requireAuth()) return;
     if (
       !postId ||
       !window.confirm('Are you sure you want to delete this post?')
@@ -278,7 +299,6 @@ export default function PostDetailModal({
 
   return (
     <div className='fixed inset-0 z-[60] flex items-center justify-center bg-black/95 md:bg-black/80 md:backdrop-blur-sm transition-opacity'>
-      {/* Toast sukses bookmark */}
       {showBookmarkToast && (
         <div className='fixed top-6 right-6 z-[70] flex items-center gap-3 bg-[#10B981] text-white px-5 py-3 rounded-xl shadow-lg shadow-emerald-900/50 animate-fade-in'>
           <span className='text-sm font-semibold'>
@@ -304,7 +324,7 @@ export default function PostDetailModal({
             <X className='w-5 h-5' />
           </button>
           <img
-            src={post.imageUrl}
+            src={displayPost.imageUrl}
             alt='Post Detail'
             className='w-full h-full object-contain'
           />
@@ -315,16 +335,19 @@ export default function PostDetailModal({
             <div className='flex items-center gap-2.5'>
               <div className='w-9 h-9 md:w-10 md:h-10 rounded-full overflow-hidden shrink-0'>
                 <SafeAvatar
-                  src={resolveAvatar(post.author) || resolveAvatar(post.user)}
+                  src={
+                    resolveAvatar(displayPost.author) ||
+                    resolveAvatar(displayPost.user)
+                  }
                   alt='Author'
                 />
               </div>
               <div className='flex flex-col'>
                 <span className='text-sm font-bold text-white'>
-                  {post.author?.name || post.user?.name}
+                  {displayPost.author?.name || displayPost.user?.name}
                 </span>
                 <span className='text-xs text-zinc-500'>
-                  {getTimeAgo(post.createdAt)}
+                  {getTimeAgo(displayPost.createdAt)}
                 </span>
               </div>
             </div>
@@ -363,16 +386,16 @@ export default function PostDetailModal({
           </div>
 
           <div className='flex-1 overflow-y-auto custom-scrollbar p-3 md:p-4 flex flex-col gap-3'>
-            {post.caption && (
+            {displayPost.caption && (
               <div className='text-sm text-zinc-200 whitespace-pre-wrap leading-relaxed pb-3 border-b border-[#27272A]'>
-                {post.caption}
+                {displayPost.caption}
               </div>
             )}
             <h4 className='text-sm font-bold text-white'>Comments</h4>
             {comments.length > 0 ? (
               <div className='flex flex-col gap-4 mt-1'>
                 {comments.map((comment: PostComment, index: number) => {
-                  const commenter = comment.user || comment.author;
+                  const commenter = comment.author || comment.user;
                   return (
                     <div
                       key={comment.id || index}
@@ -404,7 +427,11 @@ export default function PostDetailModal({
             ) : (
               <div className='flex-1 flex flex-col items-center justify-center text-zinc-500 py-6'>
                 <MessageCircle className='w-8 h-8 mb-2 opacity-20' />
-                <p className='text-sm'>No comments yet.</p>
+                <p className='text-sm'>
+                  {isLoggedIn
+                    ? 'No comments yet.'
+                    : 'Login to see and add comments.'}
+                </p>
               </div>
             )}
           </div>
@@ -419,7 +446,12 @@ export default function PostDetailModal({
                   <Heart
                     className={`w-6 h-6 transition-colors ${isLiked ? 'fill-red-500 text-red-500' : 'text-zinc-100 group-hover:text-zinc-400'}`}
                   />
-                  <span className='text-sm font-medium'>{likesCount}</span>
+                </button>
+                <button
+                  onClick={() => setShowLikesModal(true)}
+                  className='text-sm font-medium text-zinc-100 hover:underline focus:outline-none -ml-2.5'
+                >
+                  {likesCount}
                 </button>
                 <button className='flex items-center gap-1.5 group focus:outline-none'>
                   <MessageCircle className='w-6 h-6 text-zinc-100 group-hover:text-zinc-400 transition-colors' />
@@ -445,16 +477,19 @@ export default function PostDetailModal({
               </button>
               <input
                 type='text'
-                placeholder='Add Comment...'
+                placeholder={isLoggedIn ? 'Add Comment...' : 'Login to comment'}
                 value={commentText}
+                onFocus={() => {
+                  if (!isLoggedIn) onTriggerAuthModal?.();
+                }}
                 onChange={(e) => setCommentText(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handlePostComment()}
                 className='flex-1 bg-transparent text-sm text-white placeholder-zinc-500 focus:outline-none'
               />
               <button
                 onClick={handlePostComment}
-                disabled={!commentText.trim()}
-                className={`text-sm font-bold transition-colors shrink-0 ${commentText.trim() ? 'text-[#7F51F9] hover:text-white' : 'text-zinc-600 cursor-not-allowed'}`}
+                disabled={isLoggedIn && !commentText.trim()}
+                className={`text-sm font-bold transition-colors shrink-0 ${!isLoggedIn || commentText.trim() ? 'text-[#7F51F9] hover:text-white' : 'text-zinc-600 cursor-not-allowed'}`}
               >
                 Post
               </button>
@@ -462,6 +497,13 @@ export default function PostDetailModal({
           </div>
         </div>
       </div>
+
+      <LikesModal
+        isOpen={showLikesModal}
+        onClose={() => setShowLikesModal(false)}
+        postId={postId}
+        onTriggerAuthModal={onTriggerAuthModal}
+      />
     </div>
   );
 }

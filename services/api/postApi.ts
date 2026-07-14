@@ -100,6 +100,17 @@ export const postApi = {
     return response.data;
   },
 
+  // Daftar user yang nge-like sebuah post
+  getPostLikes: async (postId: string) => {
+    const response = await api.get(`/api/posts/${postId}/likes`);
+    const payload = response.data?.data ?? response.data;
+
+    if (payload?.users && Array.isArray(payload.users)) return payload.users;
+    if (payload?.likes && Array.isArray(payload.likes)) return payload.likes;
+    if (Array.isArray(payload)) return payload;
+    return [];
+  },
+
   // === Saves / Bookmark ===
   // Save/Unsave sama-sama ke URL /save, bedanya cuma method (POST vs DELETE)
   bookmarkPost: async (postId: string) => {

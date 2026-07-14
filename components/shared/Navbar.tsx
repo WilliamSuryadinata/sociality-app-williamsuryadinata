@@ -1,37 +1,110 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import { Search, Menu, X, User as UserIcon, LogOut } from 'lucide-react';
-import { useAuth } from '@/hooks/useAuth';
+import { useQueryClient } from '@tanstack/react-query';
+import { useAuth, notifyAuthChange } from '@/hooks/useAuth';
+import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { userApi } from '@/services/api/Userapi';
+
+interface SearchUser {
+  id?: number | string;
+  name?: string;
+  username?: string;
+  avatarUrl?: string | null;
+}
+
+function SearchResultRow({
+  user,
+  onNavigate,
+}: {
+  user: SearchUser;
+  onNavigate: () => void;
+}) {
+  const [avatarError, setAvatarError] = useState(false);
+
+  return (
+    <Link
+      href={`/profile/${user.username}`}
+      onClick={onNavigate}
+      className='flex items-center gap-3 px-4 py-3 hover:bg-zinc-900 transition-colors'
+    >
+      <div className='w-10 h-10 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center overflow-hidden shrink-0'>
+        {user.avatarUrl && !avatarError ? (
+          <img
+            src={user.avatarUrl}
+            alt={user.username}
+            className='w-full h-full object-cover'
+            onError={() => setAvatarError(true)}
+          />
+        ) : (
+          <UserIcon className='w-5 h-5 text-zinc-400' />
+        )}
+      </div>
+      <div className='flex flex-col min-w-0'>
+        <span className='text-sm font-bold text-white truncate'>
+          {user.name}
+        </span>
+        <span className='text-sm text-zinc-500 truncate'>{user.username}</span>
+      </div>
+    </Link>
+  );
+}
+
+function SearchEmptyState() {
+  return (
+    <div className='flex flex-col items-center justify-center py-16 px-4 text-center'>
+      <h3 className='text-base font-bold text-white mb-1'>No results found</h3>
+      <p className='text-sm text-zinc-500'>Change your keyword</p>
+    </div>
+  );
+}
 
 export default function Navbar() {
   const router = useRouter();
+  const queryClient = useQueryClient();
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
 
-  const { isLoggedIn, userName, avatarUrl: userAvatar } = useAuth();
+  const { isLoggedIn } = useAuth();
+  const { userName, userHandle, avatarUrl: userAvatar } = useCurrentUser();
   const [avatarError, setAvatarError] = useState(false);
 
-  // userHandle masih baca localStorage langsung lewat useMemo - ini AMAN dari
-  // hydration mismatch karena Navbar cuma nampilin @handle saat isLoggedIn true,
-  // dan isLoggedIn sendiri sudah hydration-safe (lewat useAuth/useSyncExternalStore).
-  // Jadi baris ini gak pernah dirender beda antara server & first client paint.
-  const userHandle = useMemo(() => {
-    if (typeof window === 'undefined') return '';
-    const storedHandle = localStorage.getItem('userHandle');
-    return (
-      storedHandle ||
-      (userName ? userName.toLowerCase().replace(/\s/g, '') : '')
-    );
-  }, [userName]);
+  // Debounce: tunggu 300ms setelah user berhenti ngetik baru fetch ke server.
+  // Ini termasuk pemakaian effect yang sah - nunggu timer (sistem eksternal),
+  // bukan sekadar baca ulang state yang udah ada.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedQuery(searchQuery.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  const { data: searchResults, isFetching: isSearching } = useQuery({
+    queryKey: ['search-users', debouncedQuery],
+    queryFn: () => userApi.searchUsers(debouncedQuery),
+    enabled: debouncedQuery.length > 0,
+  });
+
+  const results: SearchUser[] = Array.isArray(searchResults)
+    ? searchResults
+    : [];
+  const showDropdown = debouncedQuery.length > 0;
+
+  const closeSearch = () => {
+    setSearchQuery('');
+    setDebouncedQuery('');
+    setIsMobileSearchOpen(false);
+  };
 
   const handleLogout = () => {
-    // Hapus semua data sesi akun sebelumnya secara tuntas
     localStorage.removeItem('token');
     localStorage.removeItem('userName');
     localStorage.removeItem('userHandle');
@@ -40,17 +113,18 @@ export default function Navbar() {
     localStorage.removeItem('userPhone');
     localStorage.removeItem('userBio');
 
+    // Hapus SEMUA cache React Query (profil, feed, saved posts, dll) -
+    // biar gak ada data akun lama yang "nyangkut" begitu login akun lain.
+    queryClient.clear();
+
+    // Kasih tau semua komponen yang pakai useAuth (isLoggedIn dsb) supaya
+    // langsung update, bukan nunggu event 'storage' yang cuma nyala di tab lain.
+    notifyAuthChange();
+
     setIsMobileMenuOpen(false);
     setIsProfileDropdownOpen(false);
     router.push('/login');
     router.refresh();
-  };
-
-  const handleSearch = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' && searchQuery.trim() !== '') {
-      router.push(`/search?q=${encodeURIComponent(searchQuery.trim())}`);
-      setIsMobileSearchOpen(false);
-    }
   };
 
   return (
@@ -70,18 +144,39 @@ export default function Navbar() {
           <span className='font-bold text-lg tracking-wide'>Sociality</span>
         </Link>
 
-        {/* === TENGAH: Kotak Pencarian === */}
+        {/* === TENGAH: Kotak Pencarian + Dropdown Hasil (Desktop) === */}
         <div className='absolute left-1/2 -translate-x-1/2 w-full max-w-[280px] md:max-w-md hidden sm:block z-10'>
           <div className='relative w-full'>
             <Search className='absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500' />
             <input
               type='text'
-              placeholder='search'
+              placeholder='Search'
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={handleSearch}
               className='w-full bg-[#161619] border border-[#27272A] rounded-full pl-10 pr-4 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#7F51F9] transition-colors'
             />
+
+            {showDropdown && (
+              <div className='absolute top-full left-0 mt-2 w-full bg-[#0c0c0d] border border-[#1F1F22] rounded-2xl shadow-2xl overflow-hidden z-50 animate-fade-in'>
+                <div className='max-h-[19rem] overflow-y-auto'>
+                  {isSearching ? (
+                    <div className='py-10 text-center text-sm text-zinc-500'>
+                      Searching...
+                    </div>
+                  ) : results.length > 0 ? (
+                    results.map((user) => (
+                      <SearchResultRow
+                        key={user.id ?? user.username}
+                        user={user}
+                        onNavigate={closeSearch}
+                      />
+                    ))
+                  ) : (
+                    <SearchEmptyState />
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -192,30 +287,51 @@ export default function Navbar() {
         </div>
       </div>
 
-      {/* === SISA KODE MOBILE (Search Overlay & Dropdown) === */}
+      {/* === MOBILE: Search Full Screen Overlay === */}
       {isMobileSearchOpen && (
-        <div className='absolute inset-y-0 left-0 w-full h-full bg-[#0c0c0d] z-50 flex items-center px-4 animate-fade-in'>
-          <div className='relative w-full flex items-center'>
-            <Search className='absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500' />
-            <input
-              type='text'
-              placeholder='search...'
-              autoFocus
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={handleSearch}
-              className='w-full bg-[#161619] border border-[#27272A] rounded-full pl-10 pr-4 py-2 text-sm text-white focus:outline-none focus:border-[#7F51F9]'
-            />
+        <div className='fixed inset-0 bg-[#0c0c0d] z-50 flex flex-col animate-fade-in'>
+          <div className='flex items-center px-4 py-3 border-b border-[#1F1F22] shrink-0'>
+            <div className='relative flex-1 flex items-center'>
+              <Search className='absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500' />
+              <input
+                type='text'
+                placeholder='Search'
+                autoFocus
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className='w-full bg-[#161619] border border-[#27272A] rounded-full pl-10 pr-4 py-2 text-sm text-white focus:outline-none focus:border-[#7F51F9]'
+              />
+            </div>
+            <button
+              onClick={closeSearch}
+              className='ml-3 text-zinc-400 hover:text-white p-1 focus:outline-none'
+            >
+              <X className='w-5 h-5' />
+            </button>
           </div>
-          <button
-            onClick={() => setIsMobileSearchOpen(false)}
-            className='ml-3 text-zinc-400 hover:text-white p-1 focus:outline-none'
-          >
-            <X className='w-5 h-5' />
-          </button>
+
+          <div className='flex-1 overflow-y-auto'>
+            {showDropdown &&
+              (isSearching ? (
+                <div className='py-10 text-center text-sm text-zinc-500'>
+                  Searching...
+                </div>
+              ) : results.length > 0 ? (
+                results.map((user) => (
+                  <SearchResultRow
+                    key={user.id ?? user.username}
+                    user={user}
+                    onNavigate={closeSearch}
+                  />
+                ))
+              ) : (
+                <SearchEmptyState />
+              ))}
+          </div>
         </div>
       )}
 
+      {/* === MOBILE: Dropdown Menu (Profile/Login) === */}
       {isMobileMenuOpen && (
         <>
           {isLoggedIn ? (

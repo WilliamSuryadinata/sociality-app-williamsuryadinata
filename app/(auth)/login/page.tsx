@@ -1,21 +1,43 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { isAxiosError } from 'axios';
+import { useQueryClient } from '@tanstack/react-query';
 import { loginSchema } from '@/lib/validations/auth';
 import { authApi } from '@/services/api/authApi';
 import { notifyAuthChange } from '@/hooks/useAuth';
 
 type LoginFormValues = z.infer<typeof loginSchema>;
 
+// Next.js gak bisa nge-generate halaman ini jadi HTML statis pas build kalau
+// useSearchParams() dipakai langsung di komponen top-level - itu WAJIB
+// dibungkus <Suspense>. Makanya logic form-nya dipisah ke komponen sendiri
+// (LoginForm), dan LoginPage cuma tugasnya bungkus itu dengan Suspense.
 export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className='bg-[#0a0a0b] border border-[#27272A] rounded-3xl p-8 shadow-2xl flex items-center justify-center min-h-[300px]'>
+          <Loader2 className='w-8 h-8 animate-spin text-[#7F51F9]' />
+        </div>
+      }
+    >
+      <LoginForm />
+    </Suspense>
+  );
+}
+
+function LoginForm() {
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const searchParams = useSearchParams();
+  const returnTo = searchParams.get('returnTo') || '/feed';
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -35,40 +57,16 @@ export default function LoginPage() {
         password: data.password,
       });
 
+      // Bersihin dulu cache React Query sisa sesi sebelumnya (kalau ada),
+      // biar gak ketuker sama data akun lain yang mungkin masih nyangkut.
+      queryClient.clear();
+
       localStorage.setItem('token', response.data.token);
       localStorage.setItem('userName', response.data.user.name);
-      localStorage.setItem('userHandle', response.data.user.username);
-
-      const userEmail = response.data.user?.email || data.email;
-      localStorage.setItem('userEmail', userEmail);
-
-      // --- MEMBACA CACHE DENGAN HURUF KECIL ---
-      const safeEmail = userEmail.toLowerCase();
-      const cachedProfileString = localStorage.getItem(
-        'profileCache_' + safeEmail
-      );
-
-      let cachedPhone = '';
-      let cachedAvatar = '';
-      let cachedBio = '';
-
-      if (cachedProfileString) {
-        const cachedData = JSON.parse(cachedProfileString);
-        cachedPhone = cachedData.phone || '';
-        cachedAvatar = cachedData.avatar || '';
-        cachedBio = cachedData.bio || '';
-      }
-      // ---------------------------------------
-
-      localStorage.setItem(
-        'userPhone',
-        response.data.user?.phone || cachedPhone
-      );
-      localStorage.setItem('userAvatar', cachedAvatar);
-      localStorage.setItem('userBio', cachedBio);
 
       notifyAuthChange();
-      router.push('/feed');
+
+      router.push(returnTo);
     } catch (error: unknown) {
       const message = isAxiosError<{ message?: string; error?: string }>(error)
         ? error.response?.data?.message ||

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -15,14 +15,12 @@ import {
 import Navbar from '@/components/shared/Navbar';
 import BottomNav from '@/components/shared/BottomNav';
 import PostDetailModal from '@/components/features/PostDetailModal';
+import AuthModal from '@/components/shared/AuthModal';
 
-import { useAuth } from '@/hooks/useAuth';
+import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useQuery } from '@tanstack/react-query';
 import { postApi } from '@/services/api/postApi';
-import { authApi } from '@/services/api/authApi';
 
-// ============================================================================
-// TYPE DEFINITIONS
 // ============================================================================
 interface PostAuthor {
   username?: string;
@@ -41,63 +39,37 @@ interface PostItem {
   caption?: string;
   createdAt?: string;
 }
-
-interface MeProfile {
-  id?: number;
-  name?: string;
-  username?: string;
-  bio?: string;
-  avatarUrl?: string | null;
-}
-
-interface MeStats {
-  posts?: number;
-  followers?: number;
-  following?: number;
-  likes?: number;
-}
 // ============================================================================
 
 export default function ProfilePage() {
   const router = useRouter();
-  const { isLoggedIn, avatarUrl: localAvatarUrl } = useAuth();
+  const {
+    userName,
+    userHandle,
+    bio,
+    avatarUrl: avatar,
+    stats,
+  } = useCurrentUser();
 
   const [avatarError, setAvatarError] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<'gallery' | 'bookmark'>('gallery');
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
 
-  // Toast "Success profile update" - dibaca dari query param ?updated=true
-  // lewat lazy initializer (baca sekali pas mount), bukan setState di effect.
-  const [showToast, setShowToast] = useState<boolean>(
-    () =>
-      typeof window !== 'undefined' &&
-      window.location.search.includes('updated=true')
-  );
+  const [showToast, setShowToast] = useState<boolean>(false);
 
-  // State untuk mengontrol Modal Detail Post
+  useEffect(() => {
+    if (!window.location.search.includes('updated=true')) return;
+
+    const timeoutId = window.setTimeout(() => {
+      setShowToast(true);
+      window.history.replaceState(null, '', '/profile');
+    }, 0);
+
+    return () => window.clearTimeout(timeoutId);
+  }, []);
+
   const [selectedPost, setSelectedPost] = useState<PostItem | null>(null);
 
-  // === Data profil ASLI dari server (profile + stats) - GET /api/me ===
-  const { data: meData } = useQuery({
-    queryKey: ['me'],
-    queryFn: async () => await authApi.getMe(),
-    enabled: isLoggedIn,
-    refetchOnMount: 'always',
-    staleTime: 0,
-  });
-
-  const profile: MeProfile = meData?.data?.profile || {};
-  const stats: MeStats = meData?.data?.stats || {};
-
-  const userName = profile.name || '';
-  const userHandle = profile.username || '';
-  const bio = profile.bio || '';
-
-  // Foto profil belum sempat ke-upload ke backend (avatarUrl API masih null),
-  // jadi sementara fallback ke localStorage kalau API belum punya.
-  // Dibaca lewat useAuth (useSyncExternalStore) supaya gak mismatch server/client.
-  const avatar = profile.avatarUrl || localAvatarUrl || '';
-
-  // MENGAMBIL DATA POSTINGAN DARI API (buat tab Gallery)
   const { data: allPosts, isLoading: isLoadingPosts } = useQuery({
     queryKey: ['posts', 'public'],
     queryFn: async () => await postApi.getPublicPosts(),
@@ -105,7 +77,6 @@ export default function ProfilePage() {
     staleTime: 0,
   });
 
-  // MENGAMBIL DATA POST YANG DI-BOOKMARK (buat tab Bookmark)
   const { data: savedPostsRaw, isLoading: isLoadingSaved } = useQuery({
     queryKey: ['posts', 'saved'],
     queryFn: async () => await postApi.getSavedPosts(),
@@ -212,7 +183,7 @@ export default function ProfilePage() {
           </div>
         </div>
 
-        {/* === STATISTIK KOTAK - data asli dari GET /api/me === */}
+        {/* === STATISTIK KOTAK === */}
         <div className='mt-8 md:mt-12 mb-6 py-4 px-4'>
           <div className='grid grid-cols-4 divide-x divide-[#27272A] text-center'>
             <div className='flex flex-col'>
@@ -300,7 +271,12 @@ export default function ProfilePage() {
         </div>
       </main>
 
-      <BottomNav onTriggerAuthModal={() => {}} />
+      <BottomNav onTriggerAuthModal={() => setIsAuthModalOpen(true)} />
+
+      <AuthModal
+        isOpen={isAuthModalOpen}
+        onClose={() => setIsAuthModalOpen(false)}
+      />
 
       {selectedPost && (
         <PostDetailModal
@@ -308,6 +284,7 @@ export default function ProfilePage() {
           onClose={() => setSelectedPost(null)}
           post={selectedPost as never}
           onDeleteSuccess={handlePostDeleted}
+          onTriggerAuthModal={() => setIsAuthModalOpen(true)}
         />
       )}
     </div>
