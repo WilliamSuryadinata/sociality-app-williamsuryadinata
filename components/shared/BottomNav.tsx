@@ -2,17 +2,32 @@
 
 import React, { useState, useEffect } from 'react';
 import { Plus } from 'lucide-react';
+import { useRouter, usePathname } from 'next/navigation';
+import { useAuth } from '@/hooks/useAuth';
 
 interface BottomNavProps {
   onTriggerAuthModal: () => void;
 }
 
 export default function BottomNav({ onTriggerAuthModal }: BottomNavProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const { isLoggedIn } = useAuth();
+
   const [isVisible, setIsVisible] = useState(true);
   const [lastScrollY, setLastScrollY] = useState(0);
 
-  // State untuk melacak menu mana yang sedang aktif (default: 'home')
-  const [activeTab, setActiveTab] = useState('home');
+  // Menentukan menu aktif otomatis dari URL (tanpa ubah state di dalam effect secara langsung)
+  const activeTab = React.useMemo(() => {
+    if (pathname?.includes('/profile')) return 'profile';
+    if (
+      pathname?.includes('/add') ||
+      pathname?.includes('/add-post') ||
+      pathname?.includes('/create')
+    )
+      return 'add';
+    return 'home';
+  }, [pathname]);
 
   // Logika scroll untuk menyembunyikan/menampilkan navbar
   useEffect(() => {
@@ -32,13 +47,25 @@ export default function BottomNav({ onTriggerAuthModal }: BottomNavProps) {
 
   // Fungsi saat salah satu menu ditekan
   const handleTabClick = (tab: string) => {
-    setActiveTab(tab); // Pindahkan lingkaran ungu ke menu yang ditekan
-
     if (tab === 'home') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } else {
-      // Karena belum login, panggil modal peringatan
-      onTriggerAuthModal();
+      if (pathname === '/feed' || pathname === '/') {
+        window.scrollTo({ top: 0, behavior: 'smooth' }); // Scroll ke atas jika sudah di feed
+      } else {
+        router.push('/feed'); // Pindah ke feed jika dari halaman lain
+      }
+    } else if (tab === 'add') {
+      if (isLoggedIn) {
+        // --- SUDAH DIUBAH: Langsung pindah ke halaman Add Post ---
+        router.push('/add-post');
+      } else {
+        onTriggerAuthModal(); // Jika belum login, munculkan modal
+      }
+    } else if (tab === 'profile') {
+      if (isLoggedIn) {
+        router.push('/profile'); // Jika sudah login, langsung ke profil
+      } else {
+        onTriggerAuthModal(); // Jika belum login, munculkan modal
+      }
     }
   };
 
@@ -56,7 +83,6 @@ export default function BottomNav({ onTriggerAuthModal }: BottomNavProps) {
           onClick={() => handleTabClick('home')}
           className='flex flex-col items-center gap-1 w-12 group focus:outline-none'
         >
-          {/* Wadah Ikon dengan Background Dinamis */}
           <div
             className={`flex items-center justify-center w-10 h-10 rounded-full transition-all duration-300 ${
               activeTab === 'home'
@@ -76,7 +102,6 @@ export default function BottomNav({ onTriggerAuthModal }: BottomNavProps) {
               <path d='M12 3L4 9v12h5v-7h6v7h5V9z' />
             </svg>
           </div>
-          {/* Teks Label (Opsional, disembunyikan/ditampilkan sesuai desain) */}
           <span
             className={`text-[10px] font-medium transition-colors duration-300 ${
               activeTab === 'home' ? 'text-[#7F51F9]' : 'text-zinc-500'

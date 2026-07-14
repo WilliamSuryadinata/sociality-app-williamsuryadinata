@@ -1,21 +1,62 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
-import { Search, Menu, X, User as UserIcon } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { Search, Menu, X, User as UserIcon, LogOut } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 
 export default function Navbar() {
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const router = useRouter();
 
-  // Baca status login langsung dari localStorage tanpa setState di effect,
-  // dan auto-update begitu login/register/logout terjadi (lihat notifyAuthChange).
-  const { isLoggedIn, userName } = useAuth();
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
+  const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const { isLoggedIn, userName, avatarUrl: userAvatar } = useAuth();
+  const [avatarError, setAvatarError] = useState(false);
+
+  // userHandle masih baca localStorage langsung lewat useMemo - ini AMAN dari
+  // hydration mismatch karena Navbar cuma nampilin @handle saat isLoggedIn true,
+  // dan isLoggedIn sendiri sudah hydration-safe (lewat useAuth/useSyncExternalStore).
+  // Jadi baris ini gak pernah dirender beda antara server & first client paint.
+  const userHandle = useMemo(() => {
+    if (typeof window === 'undefined') return '';
+    const storedHandle = localStorage.getItem('userHandle');
+    return (
+      storedHandle ||
+      (userName ? userName.toLowerCase().replace(/\s/g, '') : '')
+    );
+  }, [userName]);
+
+  const handleLogout = () => {
+    // Hapus semua data sesi akun sebelumnya secara tuntas
+    localStorage.removeItem('token');
+    localStorage.removeItem('userName');
+    localStorage.removeItem('userHandle');
+    localStorage.removeItem('userAvatar');
+    localStorage.removeItem('userEmail');
+    localStorage.removeItem('userPhone');
+    localStorage.removeItem('userBio');
+
+    setIsMobileMenuOpen(false);
+    setIsProfileDropdownOpen(false);
+    router.push('/login');
+    router.refresh();
+  };
+
+  const handleSearch = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' && searchQuery.trim() !== '') {
+      router.push(`/search?q=${encodeURIComponent(searchQuery.trim())}`);
+      setIsMobileSearchOpen(false);
+    }
+  };
 
   return (
     <nav className='sticky top-0 z-40 w-full bg-[#0c0c0d] border-b border-[#1F1F22] px-4 py-3 md:px-8'>
       <div className='max-w-6xl mx-auto flex items-center justify-between relative h-10'>
-        {/* Kiri: Logo Sunburst & Nama */}
+        {/* === KIRI: Logo === */}
         <Link
           href='/feed'
           className='flex items-center gap-2 text-white group shrink-0'
@@ -29,32 +70,74 @@ export default function Navbar() {
           <span className='font-bold text-lg tracking-wide'>Sociality</span>
         </Link>
 
-        {/* Tengah: Kotak Pencarian */}
+        {/* === TENGAH: Kotak Pencarian === */}
         <div className='absolute left-1/2 -translate-x-1/2 w-full max-w-[280px] md:max-w-md hidden sm:block z-10'>
           <div className='relative w-full'>
             <Search className='absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500' />
             <input
               type='text'
               placeholder='search'
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={handleSearch}
               className='w-full bg-[#161619] border border-[#27272A] rounded-full pl-10 pr-4 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#7F51F9] transition-colors'
             />
           </div>
         </div>
 
-        {/* Kanan: Desktop (Jika Login Tampil Profil, Jika Belum Tampil Tombol) */}
-        <div className='hidden sm:flex items-center gap-3 shrink-0 ml-auto z-10'>
+        {/* === KANAN: Desktop === */}
+        <div className='hidden sm:flex items-center gap-3 shrink-0 ml-auto z-20 relative'>
           {isLoggedIn ? (
-            <Link
-              href='/profile'
-              className='flex items-center gap-2 hover:bg-zinc-900 py-1.5 px-3 rounded-full transition-colors border border-transparent hover:border-[#27272A]'
-            >
-              <div className='w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center border border-zinc-700'>
-                <UserIcon className='w-4 h-4 text-zinc-400' />
-              </div>
-              <span className='text-sm font-semibold text-white'>
-                {userName}
-              </span>
-            </Link>
+            <div className='relative'>
+              <button
+                onClick={() => setIsProfileDropdownOpen(!isProfileDropdownOpen)}
+                className='flex items-center gap-2 hover:bg-zinc-900 py-1.5 px-3 rounded-full transition-colors border border-transparent hover:border-[#27272A] focus:outline-none'
+              >
+                <div className='w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center border border-zinc-700 overflow-hidden'>
+                  {userAvatar && !avatarError ? (
+                    <img
+                      src={userAvatar}
+                      alt='Profile'
+                      className='w-full h-full object-cover'
+                      onError={() => setAvatarError(true)}
+                    />
+                  ) : (
+                    <UserIcon className='w-4 h-4 text-zinc-400' />
+                  )}
+                </div>
+                <span className='text-sm font-semibold text-white'>
+                  {userName}
+                </span>
+              </button>
+
+              {isProfileDropdownOpen && (
+                <div className='absolute right-0 top-full mt-2 w-56 bg-[#0c0c0d] border border-[#1F1F22] rounded-xl shadow-2xl flex flex-col z-50 animate-fade-in'>
+                  <div className='px-4 py-3 flex flex-col'>
+                    <span className='text-sm font-semibold text-white truncate'>
+                      {userName}
+                    </span>
+                    <span className='text-xs text-zinc-500 truncate'>
+                      @{userHandle}
+                    </span>
+                  </div>
+                  <div className='border-t border-[#1F1F22]'></div>
+                  <Link
+                    href='/profile'
+                    onClick={() => setIsProfileDropdownOpen(false)}
+                    className='flex items-center gap-3 px-4 py-3 text-sm text-zinc-300 hover:text-white hover:bg-zinc-900 transition-colors'
+                  >
+                    <UserIcon className='w-4 h-4' /> Profile
+                  </Link>
+                  <div className='border-t border-[#1F1F22]'></div>
+                  <button
+                    onClick={handleLogout}
+                    className='flex items-center gap-3 px-4 py-3 text-sm font-medium text-red-500 hover:text-red-400 hover:bg-red-500/10 transition-colors rounded-b-xl text-left w-full focus:outline-none'
+                  >
+                    <LogOut className='w-4 h-4' /> Logout
+                  </button>
+                </div>
+              )}
+            </div>
           ) : (
             <>
               <Link
@@ -73,16 +156,34 @@ export default function Navbar() {
           )}
         </div>
 
-        {/* Kanan: Mobile Icons */}
+        {/* === KANAN: Mobile Icons === */}
         <div className='flex sm:hidden items-center gap-4 ml-auto'>
-          <button className='text-zinc-300 hover:text-white focus:outline-none'>
+          <button
+            onClick={() => setIsMobileSearchOpen(true)}
+            className='text-zinc-300 hover:text-white focus:outline-none'
+          >
             <Search className='w-5 h-5' />
           </button>
           <button
             onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
             className='text-zinc-300 hover:text-white focus:outline-none transition-transform'
           >
-            {isMobileMenuOpen ? (
+            {isLoggedIn ? (
+              <div
+                className={`w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center border transition-colors overflow-hidden ${isMobileMenuOpen ? 'border-white' : 'border-zinc-700 hover:border-zinc-500'}`}
+              >
+                {userAvatar && !avatarError ? (
+                  <img
+                    src={userAvatar}
+                    alt='Profile'
+                    className='w-full h-full object-cover'
+                    onError={() => setAvatarError(true)}
+                  />
+                ) : (
+                  <UserIcon className='w-4 h-4 text-zinc-400' />
+                )}
+              </div>
+            ) : isMobileMenuOpen ? (
               <X className='w-6 h-6' />
             ) : (
               <Menu className='w-6 h-6' />
@@ -91,22 +192,60 @@ export default function Navbar() {
         </div>
       </div>
 
-      {/* Dropdown Mobile */}
+      {/* === SISA KODE MOBILE (Search Overlay & Dropdown) === */}
+      {isMobileSearchOpen && (
+        <div className='absolute inset-y-0 left-0 w-full h-full bg-[#0c0c0d] z-50 flex items-center px-4 animate-fade-in'>
+          <div className='relative w-full flex items-center'>
+            <Search className='absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500' />
+            <input
+              type='text'
+              placeholder='search...'
+              autoFocus
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={handleSearch}
+              className='w-full bg-[#161619] border border-[#27272A] rounded-full pl-10 pr-4 py-2 text-sm text-white focus:outline-none focus:border-[#7F51F9]'
+            />
+          </div>
+          <button
+            onClick={() => setIsMobileSearchOpen(false)}
+            className='ml-3 text-zinc-400 hover:text-white p-1 focus:outline-none'
+          >
+            <X className='w-5 h-5' />
+          </button>
+        </div>
+      )}
+
       {isMobileMenuOpen && (
-        <div className='absolute top-full left-0 w-full bg-[#0c0c0d] border-b border-[#1F1F22] p-4 flex sm:hidden flex-row justify-center gap-3 shadow-xl z-30 animate-fade-in'>
+        <>
           {isLoggedIn ? (
-            <Link
-              href='/profile'
-              onClick={() => setIsMobileMenuOpen(false)}
-              className='w-full flex items-center justify-center gap-2 py-2.5 bg-[#161619] border border-[#27272A] rounded-full'
-            >
-              <UserIcon className='w-4 h-4 text-zinc-400' />
-              <span className='text-sm font-semibold text-white'>
-                {userName}
-              </span>
-            </Link>
+            <div className='absolute top-full right-4 mt-2 w-56 bg-[#0c0c0d] border border-[#1F1F22] rounded-xl shadow-2xl flex sm:hidden flex-col z-50 animate-fade-in'>
+              <div className='px-4 py-3 flex flex-col'>
+                <span className='text-sm font-semibold text-white truncate'>
+                  {userName}
+                </span>
+                <span className='text-xs text-zinc-500 truncate'>
+                  @{userHandle}
+                </span>
+              </div>
+              <div className='border-t border-[#1F1F22]'></div>
+              <Link
+                href='/profile'
+                onClick={() => setIsMobileMenuOpen(false)}
+                className='flex items-center gap-3 px-4 py-3 text-sm text-zinc-300 hover:text-white hover:bg-zinc-900 transition-colors'
+              >
+                <UserIcon className='w-4 h-4' /> Profile
+              </Link>
+              <div className='border-t border-[#1F1F22]'></div>
+              <button
+                onClick={handleLogout}
+                className='flex items-center gap-3 px-4 py-3 text-sm font-medium text-red-500 hover:text-red-400 hover:bg-red-500/10 transition-colors rounded-b-xl text-left w-full focus:outline-none'
+              >
+                <LogOut className='w-4 h-4' /> Logout
+              </button>
+            </div>
           ) : (
-            <>
+            <div className='absolute top-full left-0 w-full bg-[#0c0c0d] border-b border-[#1F1F22] p-4 flex sm:hidden flex-row justify-center gap-3 shadow-xl z-30 animate-fade-in'>
               <Link
                 href='/login'
                 onClick={() => setIsMobileMenuOpen(false)}
@@ -121,9 +260,9 @@ export default function Navbar() {
               >
                 Register
               </Link>
-            </>
+            </div>
           )}
-        </div>
+        </>
       )}
     </nav>
   );

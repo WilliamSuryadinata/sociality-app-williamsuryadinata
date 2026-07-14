@@ -6,55 +6,38 @@ import Navbar from '@/components/shared/Navbar';
 import BottomNav from '@/components/shared/BottomNav';
 import PublicPostCard, { PostData } from '@/components/features/PublicPostCard';
 import AuthModal from '@/components/shared/AuthModal';
-import FeedExploreTabs, {
-  FeedTab,
-} from '@/components/features/Feedexploretabs';
 import { postApi } from '@/services/api/postApi';
-import { useAuth } from '@/hooks/useAuth';
 import { Loader2 } from 'lucide-react';
 
 export default function PublicFeedPage() {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<FeedTab>('explore');
-
-  const { isLoggedIn } = useAuth();
 
   const openAuthModal = () => setIsAuthModalOpen(true);
   const closeAuthModal = () => setIsAuthModalOpen(false);
 
-  // Feed (following-only) itu private -> kalau belum login, jangan pindah tab,
-  // munculkan AuthModal aja.
-  const handleTabChange = (tab: FeedTab) => {
-    if (tab === 'feed' && !isLoggedIn) {
-      openAuthModal();
-      return;
-    }
-    setActiveTab(tab);
-  };
-
-  // Mengambil data asli dari API - sumbernya beda tergantung tab aktif
-  // Explore -> GET /api/posts (semua post publik)
-  // Feed    -> GET /api/feed (hanya post dari akun yang di-follow, wajib login)
+  // Mengambil data semua postingan publik dari API
   const {
     data: posts,
     isLoading,
     isError,
   } = useQuery({
-    queryKey: ['posts', activeTab],
-    queryFn: () =>
-      activeTab === 'feed' ? postApi.getFeed() : postApi.getPublicPosts(),
-    enabled: activeTab === 'explore' || (activeTab === 'feed' && isLoggedIn),
+    queryKey: ['posts', 'public'],
+    queryFn: async () => {
+      return await postApi.getPublicPosts();
+    },
+    // --- TAMBAHKAN 2 BARIS INI ---
+    refetchOnMount: 'always', // Memaksa fetch ulang saat halaman dibuka
+    staleTime: 0,
   });
 
   return (
-    <div className='min-h-screen bg-[#0B0B0C] text-white flex flex-col pb-28 selection:bg-[#7F51F9]/30'>
+    <div className='min-h-screen bg-[#0B0B0C] text-white flex flex-col pb-24 md:pb-0'>
       <Navbar />
 
-      <main className='flex-1 w-full max-w-4xl mx-auto px-4 pt-6 md:pt-10'>
-        <FeedExploreTabs value={activeTab} onChange={handleTabChange} />
-
-        <div className='w-full flex flex-col items-center'>
-          {/* Tampilan saat API masih loading */}
+      <main className='flex-1 w-full max-w-2xl mx-auto px-4 pt-6 md:pt-8'>
+        {/* Kontainer Daftar Postingan */}
+        <div className='flex flex-col gap-6'>
+          {/* Tampilan saat loading data dari API */}
           {isLoading && (
             <div className='flex flex-col items-center justify-center py-20 text-zinc-500'>
               <Loader2 className='w-8 h-8 animate-spin mb-4 text-[#7F51F9]' />
@@ -73,19 +56,35 @@ export default function PublicFeedPage() {
           {!isLoading && !isError && posts && posts.length > 0
             ? posts.map((post: PostData) => (
                 <PublicPostCard
-                  key={post.id} // Sesuaikan ID dengan struktur DB (SQL vs MongoDB)
+                  key={post.id} // Sesuaikan ID dengan struktur DB Anda
                   post={post}
                   onTriggerAuthModal={openAuthModal}
                 />
               ))
-            : // Jika data kosong
+            : // Jika data kosong (tidak ada error dan tidak loading)
               !isLoading &&
               !isError && (
-                <div className='py-10 text-center text-zinc-500'>
-                  <p>
-                    {activeTab === 'feed'
-                      ? "You're not following anyone yet, or they haven't posted."
-                      : 'No posts available right now.'}
+                <div className='py-10 flex flex-col items-center justify-center text-zinc-500 text-center'>
+                  <div className='w-16 h-16 rounded-full bg-zinc-900 flex items-center justify-center mb-4'>
+                    <svg
+                      className='w-8 h-8 text-zinc-600'
+                      fill='none'
+                      viewBox='0 0 24 24'
+                      stroke='currentColor'
+                    >
+                      <path
+                        strokeLinecap='round'
+                        strokeLinejoin='round'
+                        strokeWidth={1.5}
+                        d='M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z'
+                      />
+                    </svg>
+                  </div>
+                  <h3 className='text-lg font-semibold text-white mb-1'>
+                    No posts yet
+                  </h3>
+                  <p className='text-sm'>
+                    Be the first to share something with the world!
                   </p>
                 </div>
               )}
@@ -93,6 +92,7 @@ export default function PublicFeedPage() {
       </main>
 
       <BottomNav onTriggerAuthModal={openAuthModal} />
+
       <AuthModal isOpen={isAuthModalOpen} onClose={closeAuthModal} />
     </div>
   );

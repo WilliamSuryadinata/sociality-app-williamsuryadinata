@@ -30,21 +30,45 @@ export default function LoginPage() {
   const onSubmit = async (data: LoginFormValues) => {
     try {
       setIsLoading(true);
-      // Panggil API Login
       const response = await authApi.login({
         email: data.email,
         password: data.password,
       });
 
-      // Simpan Token dan Data User (Nama) ke localStorage agar dibaca oleh Navbar
       localStorage.setItem('token', response.data.token);
-      localStorage.setItem('userName', response.data.user.name); // Simpan nama asli
+      localStorage.setItem('userName', response.data.user.name);
+      localStorage.setItem('userHandle', response.data.user.username);
 
-      // Beritahu semua komponen (mis. Navbar) bahwa status auth berubah,
-      // supaya langsung ter-update tanpa perlu reload penuh.
+      const userEmail = response.data.user?.email || data.email;
+      localStorage.setItem('userEmail', userEmail);
+
+      // --- MEMBACA CACHE DENGAN HURUF KECIL ---
+      const safeEmail = userEmail.toLowerCase();
+      const cachedProfileString = localStorage.getItem(
+        'profileCache_' + safeEmail
+      );
+
+      let cachedPhone = '';
+      let cachedAvatar = '';
+      let cachedBio = '';
+
+      if (cachedProfileString) {
+        const cachedData = JSON.parse(cachedProfileString);
+        cachedPhone = cachedData.phone || '';
+        cachedAvatar = cachedData.avatar || '';
+        cachedBio = cachedData.bio || '';
+      }
+      // ---------------------------------------
+
+      localStorage.setItem(
+        'userPhone',
+        response.data.user?.phone || cachedPhone
+      );
+      localStorage.setItem('userAvatar', cachedAvatar);
+      localStorage.setItem('userBio', cachedBio);
+
       notifyAuthChange();
-
-      router.push('/feed'); // Redirect ke home
+      router.push('/feed');
     } catch (error: unknown) {
       const message = isAxiosError<{ message?: string; error?: string }>(error)
         ? error.response?.data?.message ||

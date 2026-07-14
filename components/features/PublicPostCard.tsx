@@ -13,22 +13,21 @@ import relativeTime from 'dayjs/plugin/relativeTime';
 
 dayjs.extend(relativeTime);
 
-// 1. Interface disesuaikan SAMA PERSIS dengan struktur API Asli
+// Struktur SAMA PERSIS dengan response asli GET /api/posts & GET /api/posts/{id}
 export interface PostData {
-  id: string;
+  id: number | string;
   caption: string;
-  postImageUrl: string;
+  imageUrl: string;
   createdAt: string;
   author: {
+    id?: number;
     name: string;
     username: string;
-    profilePicUrl: string | null;
+    avatarUrl: string | null;
   };
-  _count: {
-    comments: number;
-    likes: number;
-    bookmarks: number;
-  };
+  likeCount: number;
+  commentCount: number;
+  likedByMe: boolean;
 }
 
 interface PublicPostCardProps {
@@ -72,9 +71,9 @@ export default function PublicPostCard({
       {/* Info Kreator - Menggunakan post.author */}
       <div className='flex items-center gap-3 p-4'>
         <div className='w-10 h-10 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center overflow-hidden shrink-0'>
-          {post.author?.profilePicUrl ? (
+          {post.author?.avatarUrl ? (
             <img
-              src={post.author.profilePicUrl}
+              src={post.author.avatarUrl}
               alt={post.author.username}
               className='w-full h-full object-cover'
             />
@@ -93,23 +92,31 @@ export default function PublicPostCard({
       {/* Gambar Postingan */}
       <div className='w-full aspect-square bg-zinc-900 relative'>
         <img
-          src={post.postImageUrl}
+          src={post.imageUrl}
           alt='Post content'
           className='w-full h-full object-cover'
           loading='lazy'
         />
       </div>
 
-      {/* Toolbar Icon - Menggunakan post._count */}
+      {/* Toolbar Icon */}
       <div className='p-4 pb-2 flex items-center justify-between relative'>
         <div className='flex items-center gap-4'>
           <button
             onClick={onTriggerAuthModal}
-            className='flex items-center gap-1.5 text-zinc-400 hover:text-red-500 transition-colors group focus:outline-none'
+            className={`flex items-center gap-1.5 transition-colors group focus:outline-none ${
+              post.likedByMe
+                ? 'text-red-500'
+                : 'text-zinc-400 hover:text-red-500'
+            }`}
           >
-            <Heart className='w-5 h-5 group-hover:scale-110 transition-transform' />
+            <Heart
+              className={`w-5 h-5 group-hover:scale-110 transition-transform ${
+                post.likedByMe ? 'fill-red-500' : ''
+              }`}
+            />
             <span className='text-xs font-medium text-zinc-400'>
-              {post._count?.likes || 0}
+              {post.likeCount || 0}
             </span>
           </button>
 
@@ -119,7 +126,7 @@ export default function PublicPostCard({
           >
             <MessageCircle className='w-5 h-5 group-hover:scale-110 transition-transform' />
             <span className='text-xs font-medium text-zinc-400'>
-              {post._count?.comments || 0}
+              {post.commentCount || 0}
             </span>
           </button>
 
@@ -129,7 +136,6 @@ export default function PublicPostCard({
               className={`flex items-center gap-1.5 transition-colors group focus:outline-none ${isShareOpen ? 'text-blue-400' : 'text-zinc-400 hover:text-white'}`}
             >
               <Send className='w-5 h-5 group-hover:scale-110 transition-transform' />
-              {/* API Feed Publik biasanya tidak menyimpan count share, kita set 0 atau hardcode dulu */}
               <span className='text-xs font-medium text-zinc-400'>0</span>
             </button>
 
@@ -166,7 +172,7 @@ export default function PublicPostCard({
           onClick={onTriggerAuthModal}
           className='p-1.5 border border-white bg-black hover:bg-zinc-900 rounded-lg text-white transition-transform active:scale-95 focus:outline-none'
         >
-          <Bookmark className='w-4 h-4 fill-none stroke-white stroke-[2]' />
+          <Bookmark className='w-4 h-4 fill-none stroke-white stroke-2' />
         </button>
       </div>
 

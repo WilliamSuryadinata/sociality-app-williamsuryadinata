@@ -7,6 +7,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Eye, EyeOff } from 'lucide-react';
+import { isAxiosError } from 'axios';
 import { registerSchema } from '@/lib/validations/auth';
 import { authApi } from '@/services/api/authApi';
 
@@ -29,19 +30,35 @@ export default function RegisterPage() {
   const onSubmit = async (data: RegisterFormValues) => {
     try {
       setIsLoading(true);
-      // Panggil API Register - hanya kirim field yang dikenal backend
-      // (confirmPassword cukup divalidasi di client via zod .refine, tidak dikirim ke API)
+
+      // Panggil API Register
       await authApi.register({
         name: data.name,
         username: data.username,
         email: data.email,
         phone: data.phone,
         password: data.password,
+        // Baris passwordConfirmation dihapus dari sini karena API tidak membutuhkannya
       });
+
+      // --- SIMPAN CACHE AWAL BERDASARKAN EMAIL ---
+      // Ini memastikan saat user login pertama kali, nomor HP sudah siap diambil
+      const initialCache = { phone: data.phone, avatar: '', bio: '' };
+      localStorage.setItem(
+        'profileCache_' + data.email,
+        JSON.stringify(initialCache)
+      );
+      // ------------------------------------------
+
       alert('Registration successful! Please login.');
       router.push('/login');
-    } catch (error) {
-      alert('Failed to register. Please check your data or try again.');
+    } catch (error: unknown) {
+      const message = isAxiosError<{ message?: string; error?: string }>(error)
+        ? error.response?.data?.message ||
+          error.response?.data?.error ||
+          'Failed to register.'
+        : 'Failed to register. Please check your data or try again.';
+      alert(message);
     } finally {
       setIsLoading(false);
     }
@@ -101,7 +118,7 @@ export default function RegisterPage() {
           )}
         </div>
 
-        {/* Phone */}
+        {/* Phone Number */}
         <div>
           <input
             type='text'

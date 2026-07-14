@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
 
 /**
  * Simple pub/sub so components can be notified the instant
- * localStorage('token' / 'userName') changes in THIS tab.
+ * localStorage('token' / 'userName' / 'userAvatar') changes in THIS tab.
  * (The native 'storage' event only fires in OTHER tabs.)
  */
 const listeners = new Set<() => void>();
@@ -25,12 +25,13 @@ function subscribe(callback: () => void) {
 function getSnapshot(): string {
   const token = localStorage.getItem('token');
   const userName = localStorage.getItem('userName');
+  const avatarUrl = localStorage.getItem('userAvatar');
   // Stable string so useSyncExternalStore can cheaply compare snapshots
-  return `${token ?? ''}|${userName ?? ''}`;
+  return `${token ?? ''}|${userName ?? ''}|${avatarUrl ?? ''}`;
 }
 
 function getServerSnapshot(): string {
-  return '|';
+  return '||';
 }
 
 export function useAuth() {
@@ -39,10 +40,11 @@ export function useAuth() {
     getSnapshot,
     getServerSnapshot
   );
-  const [token, userName] = snapshot.split('|');
+  const [token, userName, avatarUrl] = snapshot.split('|');
 
   return {
     isLoggedIn: Boolean(token),
     userName: userName ?? '',
+    avatarUrl: avatarUrl || '',
   };
 }
